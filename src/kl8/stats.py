@@ -100,10 +100,9 @@ def _hit_rate_priority_thresholds(play_type: str) -> List[str]:
     pick_n = _parse_play_pick_n(play_type) or 5
     if pick_n <= 4:
         return ['>=2']
-    if pick_n == 5:
-        return ['>=4', '>=3']
-    if pick_n == 6:
-        return ['>=5', '>=4']
+    if pick_n in (5, 6):
+        # 稳定达到中3门槛优先，高奖级门禁仍独立保留。
+        return ['>=3', '>=4']
     if pick_n <= 7:
         return ['>=3', '>=4']
     return ['>=3', '>=4']
@@ -115,8 +114,6 @@ def _hit_rate_priority_score(metrics: Dict, play_type: str) -> Tuple[float, Dict
     theoretical = metrics.get('theoretical_probs') or {}
     thresholds = _hit_rate_priority_thresholds(play_type)
     weights = [0.70, 0.30] if len(thresholds) > 1 else [1.0]
-    if play_type in {'select_5', 'select_6'}:
-        weights = [0.86, 0.14]
 
     detail = {}
     score = 0.0

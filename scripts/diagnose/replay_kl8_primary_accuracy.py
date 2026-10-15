@@ -131,11 +131,19 @@ def summarize(rows):
         if not pick or any(len(t) != pick or len(set(t)) != pick for t in tickets):
             raise ValueError('Invalid or changing ticket size')
         hits = [row['hits'][name] for row in rows]
+        miss_streak = longest_miss_streak = 0
+        for hit in hits:
+            miss_streak = miss_streak + 1 if hit < 3 else 0
+            longest_miss_streak = max(longest_miss_streak, miss_streak)
         frequency = Counter(number for ticket in tickets for number in ticket)
         plays[name] = {
             'pick_size': pick, 'n': len(hits), 'mean_hits': sum(hits) / len(hits),
             'fair_mean_hits': pick * .25, 'zero_rate': hits.count(0) / len(hits),
             'fair_zero_rate': hypergeom_pmf(pick, 0),
+            'minimum_hit_goal': 3,
+            'below_goal_periods': sum(hit < 3 for hit in hits),
+            'longest_below_goal_streak': longest_miss_streak,
+            'current_below_goal_streak': miss_streak,
             'hit_distribution': dict(sorted(Counter(hits).items())),
             'at_least': {str(k): {'observed': sum(h >= k for h in hits) / len(hits),
                                  'fair_baseline': hypergeom_p_ge(pick, k)}

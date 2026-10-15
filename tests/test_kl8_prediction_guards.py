@@ -338,6 +338,8 @@ class KL8PredictionGuardTests(unittest.TestCase):
         self.assertEqual(result['numbers'], sorted(result['numbers']))
         self.assertFalse(set(result['numbers']) & {1, 2, 3, 4, 5})
         self.assertEqual(result['excluded_numbers'], [1, 2, 3, 4, 5])
+        self.assertEqual(result['target_hits'], 3)
+        self.assertEqual(result['hit_rate_priority_thresholds'], ['>=3', '>=4'])
 
     def test_select6_recalculation_rounds_are_persisted_and_deduplicated(self):
         analyzer = KL8Analyzer.__new__(KL8Analyzer)
@@ -370,6 +372,11 @@ class KL8PredictionGuardTests(unittest.TestCase):
             kl8_config.VERIFY_ONLY_MODE = original_verify_only
 
         self.assertEqual(first['recalculation_record']['round'], 1)
+        for result in (first, duplicate, second):
+            self.assertEqual(result['target_hits'], 3)
+            self.assertEqual(result['hit_rate_priority_thresholds'], ['>=3', '>=4'])
+            self.assertEqual(result['recalculation_record']['target_hits'], 3)
+            self.assertEqual(result['recalculation_record']['hit_rate_priority_thresholds'], ['>=3', '>=4'])
         self.assertEqual(duplicate['recalculation_record']['record_id'], first['recalculation_record']['record_id'])
         self.assertEqual(second['recalculation_record']['round'], 2)
         self.assertEqual(len(stored), 2)
@@ -958,12 +965,12 @@ class KL8PredictionGuardTests(unittest.TestCase):
         self.assertEqual(fushi7['linked_play_type'], 'select_6')
         self.assertEqual(select10['strategy_id'], 'select_10_ref_trend100_shape_balanced')
         self.assertNotEqual(select5['feature_weights'], select6['feature_weights'])
-        self.assertEqual(select5['target_hits'], 4)
-        self.assertEqual(select6['target_hits'], 5)
+        self.assertEqual(select5['target_hits'], 3)
+        self.assertEqual(select6['target_hits'], 3)
 
     def test_select6_hit_rate_priority_targets_prize_floor(self):
-        self.assertEqual(_hit_rate_priority_thresholds('select_5'), ['>=4', '>=3'])
-        self.assertEqual(_hit_rate_priority_thresholds('select_6'), ['>=5', '>=4'])
+        self.assertEqual(_hit_rate_priority_thresholds('select_5'), ['>=3', '>=4'])
+        self.assertEqual(_hit_rate_priority_thresholds('select_6'), ['>=3', '>=4'])
 
         select6_score, select6_detail = _hit_rate_priority_score(
             {
@@ -975,7 +982,7 @@ class KL8PredictionGuardTests(unittest.TestCase):
 
         self.assertGreater(select6_score, 0)
         self.assertNotIn('>=2', select6_detail)
-        self.assertIn('>=5', select6_detail)
+        self.assertIn('>=3', select6_detail)
         self.assertIn('>=4', select6_detail)
 
     def test_predict_all_includes_select_8_9_10_and_fushi_10_11(self):
@@ -1036,13 +1043,13 @@ class KL8PredictionGuardTests(unittest.TestCase):
         self.assertFalse(result['select_6']['repeat_profile']['constraint_applied'])
         self.assertEqual(result['select_5']['prize_hit_thresholds'], ['>=4', '>=3'])
         self.assertEqual(result['select_6']['prize_hit_thresholds'], ['>=5', '>=4'])
-        self.assertEqual(result['select_6']['hit_rate_priority_thresholds'], ['>=5', '>=4'])
+        self.assertEqual(result['select_6']['hit_rate_priority_thresholds'], ['>=3', '>=4'])
         self.assertEqual(result['select_5']['accuracy_profile']['expected_hits_random'], 1.25)
-        self.assertEqual(result['select_5']['accuracy_profile']['key_thresholds'], ['>=4', '>=3'])
-        self.assertEqual(result['select_5']['accuracy_profile']['target_hits'], 4)
+        self.assertEqual(result['select_5']['accuracy_profile']['key_thresholds'], ['>=3', '>=4'])
+        self.assertEqual(result['select_5']['accuracy_profile']['target_hits'], 3)
         self.assertEqual(result['select_6']['accuracy_profile']['expected_hits_random'], 1.5)
-        self.assertEqual(result['select_6']['accuracy_profile']['key_thresholds'], ['>=5', '>=4'])
-        self.assertEqual(result['select_6']['accuracy_profile']['target_hits'], 5)
+        self.assertEqual(result['select_6']['accuracy_profile']['key_thresholds'], ['>=3', '>=4'])
+        self.assertEqual(result['select_6']['accuracy_profile']['target_hits'], 3)
         self.assertEqual(result['select_6']['accuracy_profile']['selected_mode'], 'concentrated')
         self.assertNotIn('variants', result['select_6'])
         self.assertEqual(

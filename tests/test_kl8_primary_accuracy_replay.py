@@ -58,6 +58,19 @@ def test_report_compares_equal_size_primary_tickets_and_separates_mean_from_high
     assert result['zero_rate'] == .2
     assert result['mean_consecutive_ticket_overlap'] == 6
     assert result['most_selected_numbers'][0] == (1, 5)
+    assert result['minimum_hit_goal'] == 3
+    assert result['below_goal_periods'] == 3
+    assert result['longest_below_goal_streak'] == 3
+    assert result['current_below_goal_streak'] == 0
+
+
+def test_below_three_streak_resets_on_exactly_three_hits():
+    rows = [{'issue': str(i), 'tickets': {'select_6': [1, 2, 3, 4, 5, 6]},
+             'hits': {'select_6': h}} for i, h in enumerate([2, 2, 3, 1])]
+    result = summarize(rows)['plays']['select_6']
+    assert result['below_goal_periods'] == 3
+    assert result['longest_below_goal_streak'] == 2
+    assert result['current_below_goal_streak'] == 1
 
 
 def test_seventh_number_gain_does_not_count_a_later_exclusion_round_as_primary_hit():

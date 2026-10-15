@@ -1069,6 +1069,8 @@ class KL8Analyzer:
             'strategy_id': strategy.get('strategy_id', ''),
             'prediction_mode': strategy.get('prediction_mode', ''),
             'is_validated': strategy.get('is_validated', False),
+            'target_hits': 3,
+            'hit_rate_priority_thresholds': _hit_rate_priority_thresholds(play_type),
             'source': 'exclude_recalculate',
             'version': KL8_PREDICTOR_VERSION,
         }, candidates
@@ -1191,6 +1193,8 @@ class KL8Analyzer:
                 'strategy_id': select6_result.get('strategy_id', ''),
                 'prediction_mode': select6_result.get('prediction_mode', ''),
                 'is_validated': select6_result.get('is_validated', False),
+                'target_hits': 3,
+                'hit_rate_priority_thresholds': _hit_rate_priority_thresholds(play_type),
                 'source': 'exclude_recalculate',
                 'version': KL8_PREDICTOR_VERSION,
             }
@@ -1255,6 +1259,8 @@ class KL8Analyzer:
                 'strategy_id': strategy.get('strategy_id', ''),
                 'prediction_mode': strategy.get('prediction_mode', ''),
                 'is_validated': strategy.get('is_validated', False),
+                'target_hits': 3,
+                'hit_rate_priority_thresholds': _hit_rate_priority_thresholds(play_type),
                 'source': 'exclude_recalculate',
                 'version': KL8_PREDICTOR_VERSION,
             }
@@ -1383,6 +1389,8 @@ class KL8Analyzer:
                 'status': status,
                 'remaining_count': result.get('remaining_count'),
                 'required_count': result.get('required_count'),
+                'target_hits': result.get('target_hits'),
+                'hit_rate_priority_thresholds': result.get('hit_rate_priority_thresholds', []),
                 'strategy_id': result.get('strategy_id', ''),
                 'selection_mode': (result.get('quality') or {}).get('selection_mode', ''),
                 'select6_round': context.get('select6_round'),
