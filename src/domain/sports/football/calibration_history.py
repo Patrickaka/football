@@ -41,12 +41,19 @@ def _normalized_scores(record: Dict) -> Dict[Tuple[int, int], float]:
             probability = float(probability)
         except (TypeError, ValueError):
             continue
-        if score is not None and probability > 0:
+        if not math.isfinite(probability) or probability < 0:
+            return {}
+        if score is not None and math.isfinite(probability) and probability > 0:
             values[score] = probability
     total = sum(values.values())
     return {score: value / total for score, value in values.items()} if total > 0 else {}
 
 def _quality_weight(record: Dict) -> float:
+    # A rich odds snapshot must never override an explicit rejection or a
+    # result that has not been confirmed final.
+    if (not record.get('settled') or record.get('exclude_from_calibration')
+            or record.get('sync_status') in {'failed', 'ignored'}):
+        return 0.0
     try:
         quality = assess_record_quality(record)
         weight = max(0.0, min(1.0, float(quality.get('calibration_weight', 0.0))))
@@ -79,18 +86,29 @@ def _quality_weight(record: Dict) -> float:
         return 0.0
 
 def _mean_after_beta(rows, beta: float, outcome_weights=None) -> float:
-    outcome_weights = outcome_weights or {'H': 1.0, 'D': 1.0, 'A': 1.0}
+    """Mean under the same outcome-preserving tilt used at inference.
+
+    Outcome-wide multipliers cancel within each outcome when its mass is
+    restored. Keep the legacy argument for callers, without fitting a
+    transform that inference will subsequently undo.
+    """
     weighted_mean = 0.0
     weight_sum = 0.0
     for _, distribution, sample_weight in rows:
-        adjusted = {
-            score: probability * math.exp(beta * sum(score)) * outcome_weights.get(_outcome(score), 1.0)
-            for score, probability in distribution.items()
-        }
-        total = sum(adjusted.values())
+        masses = dict.fromkeys(('H', 'D', 'A'), 0.0)
+        tilted_masses = dict(masses)
+        tilted_goals = dict(masses)
+        for score, probability in distribution.items():
+            outcome = _outcome(score)
+            tilted = probability * math.exp(beta * sum(score))
+            masses[outcome] += probability
+            tilted_masses[outcome] += tilted
+            tilted_goals[outcome] += sum(score) * tilted
+        total = sum(masses.values())
         if total <= 0:
             continue
-        expected = sum(sum(score) * value for score, value in adjusted.items()) / total
+        expected = sum(masses[key] * tilted_goals[key] / tilted_masses[key]
+                       for key in masses if tilted_masses[key] > 0) / total
         weighted_mean += expected * sample_weight
         weight_sum += sample_weight
     return weighted_mean / weight_sum if weight_sum > 0 else 0.0
@@ -101,9 +119,10 @@ def estimate_history_calibration(records: Iterable[Dict], min_samples: int = MIN
     for record in records or []:
         actual = _score_tuple(record.get('actual_score'))
         distribution = _normalized_scores(record)
-        if actual is None or not distribution:
+        quality_weight = _quality_weight(record)
+        if actual is None or not distribution or quality_weight <= 0:
             continue
-        prepared.append((record, actual, distribution, _quality_weight(record)))
+        prepared.append((record, actual, distribution, quality_weight))
 
     prepared.sort(key=lambda item: str(item[0].get('created_at') or item[0].get('match_time') or ''))
     if len(prepared) < min_samples:

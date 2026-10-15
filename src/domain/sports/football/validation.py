@@ -206,7 +206,13 @@ def select_market_residual_weight(
     weight_grid: Sequence[float] = (0.0, 0.05, 0.10, 0.20, 0.35, 0.50),
     min_logloss_improvement: float = 0.001,
 ) -> Dict:
-    """Select model weight on past OOS predictions; otherwise return market-only."""
+    """Select a past-OOS residual without sacrificing 1X2 hit accuracy.
+
+    Proper scoring rules protect probability quality, but can improve while
+    the most likely outcome becomes less accurate. Check all three goals
+    before choosing a weight, rather than letting one rejected winner hide
+    another candidate that satisfies the full contract.
+    """
     if not training_records:
         return {'weight': 0.0, 'reason': 'empty_training_records'}
     market_rows = [blend_record_with_market(record, 0.0) for record in training_records]
@@ -216,16 +222,17 @@ def select_market_residual_weight(
         rows = [blend_record_with_market(record, weight) for record in training_records]
         metrics = multiclass_metrics(rows)
         candidates.append({'weight': float(weight), 'metrics': metrics})
+    eligible = [item for item in candidates
+                if item['weight'] > 0
+                and item['metrics']['accuracy'] >= market_metrics['accuracy']
+                and item['metrics']['brier'] <= market_metrics['brier']
+                and item['metrics']['logloss']
+                <= market_metrics['logloss'] - min_logloss_improvement]
     best = min(
-        candidates,
+        eligible or candidates,
         key=lambda item: (item['metrics']['logloss'], item['metrics']['brier']),
     )
-    improves_logloss = (
-        best['metrics']['logloss']
-        <= market_metrics['logloss'] - min_logloss_improvement
-    )
-    protects_brier = best['metrics']['brier'] <= market_metrics['brier']
-    if best['weight'] <= 0 or not improves_logloss or not protects_brier:
+    if not eligible:
         return {
             'weight': 0.0,
             'reason': 'model_residual_not_proven',

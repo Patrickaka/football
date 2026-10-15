@@ -65,6 +65,36 @@ class ProfessionalValidationTests(unittest.TestCase):
         }
         self.assertEqual(evaluate_strategy([row], min_edge=0.0)['bets'], 0)
 
+    @staticmethod
+    def _conflicting_accuracy_rows():
+        def row(actual, market, model):
+            return {'actual': actual, 'probabilities': dict(zip('HDA', model)),
+                    'odds': {label: 1 / p for label, p in zip('HDA', market)}}
+        return [
+            row('H', (.509, .001, .490), (.470, .001, .529)),
+            row('H', (.509, .001, .490), (.470, .001, .529)),
+            row('A', (.980, .001, .019), (.010, .001, .989)),
+        ]
+
+    def test_better_probability_scores_cannot_override_lower_hit_accuracy(self):
+        rows = self._conflicting_accuracy_rows()
+        selected = select_market_residual_weight(rows, weight_grid=(0, .5))
+        self.assertEqual(selected['weight'], 0)
+        self.assertEqual(selected['reason'], 'model_residual_not_proven')
+        best = selected['best_candidate']['metrics']
+        baseline = selected['market_metrics']
+        self.assertLess(best['logloss'], baseline['logloss'])
+        self.assertLess(best['brier'], baseline['brier'])
+        self.assertLess(best['accuracy'], baseline['accuracy'])
+
+    def test_eligible_smaller_residual_is_not_hidden_by_inaccurate_best_logloss(self):
+        selected = select_market_residual_weight(
+            self._conflicting_accuracy_rows(), weight_grid=(0, .1, .5))
+        self.assertEqual(selected['weight'], .1)
+        self.assertEqual(selected['reason'], 'validated_market_residual')
+        self.assertGreaterEqual(selected['best_candidate']['metrics']['accuracy'],
+                                selected['market_metrics']['accuracy'])
+
     def test_rqspf_is_settled_against_its_own_handicap_and_official_odds(self):
         records = [{
             'actual_score': '2-1',
