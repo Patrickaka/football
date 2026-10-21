@@ -28,7 +28,6 @@ class KL8VisualShell(unittest.TestCase):
             'onclick="openKL8ExcludeModal()"',
             'onclick="openKL8KillModal()"',
             'onclick="fetchKL8Data()"',
-            'onclick="openKL8RecordsModal()"',
         )
         for handler in handlers:
             with self.subTest(handler=handler):
@@ -36,7 +35,11 @@ class KL8VisualShell(unittest.TestCase):
 
         self.assertIn('id="kl8-parameter-search-result"', renderer)
         self.assertIn('id="kl8-exclude-modal"', renderer)
-        self.assertIn('id="kl8-records-modal"', renderer)
+        # Records must remain reachable while the prediction request is slow
+        # or has failed; its button/modal now live outside the renderer.
+        panel = HTML.split('<div id="panel-kl8"', 1)[1].split('<div id="panel-predictions"', 1)[0]
+        self.assertEqual(panel.count('onclick="openKL8RecordsModal()"'), 1)
+        self.assertIn('id="kl8-records-modal"', panel)
 
     def test_recalculation_and_records_hooks_survive_the_new_modals(self):
         required = (

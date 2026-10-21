@@ -63,6 +63,9 @@ async def snapshots():
 
 @router.get('/api/kl8/records')
 async def records(params: dict = Depends(query_params)):
+    if (params.get('async') or [''])[0] == '1':
+        # A slow cold index must not occupy the shared request thread pool.
+        return service.kl8_records_async_payload(params)
     return await run_blocking(service.kl8_records_payload, params)
 
 

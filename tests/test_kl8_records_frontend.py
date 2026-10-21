@@ -13,6 +13,47 @@ HTML = Path('web/index.html').read_text(encoding='utf-8')
 
 class KL8RecordsFrontend(unittest.TestCase):
 
+    @unittest.skipUnless(shutil.which('node'), 'Node.js is needed to execute polling')
+    def test_background_polling_completes_and_stops_after_close_or_timeout(self):
+        start = HTML.index('let kl8RecordsGeneration = 0;')
+        end = HTML.index('async function loadKL8RecordsPage(', start)
+        script = HTML[start:end] + r"""
+const assert = require('node:assert/strict');
+let kl8RecordsPage = 1;
+const KL8_RECORDS_PAGE_SIZE = 8;
+let now = 0, calls = 0, onWait = () => {}, pendingOnly = false;
+Date.now = () => now;
+const list = {innerHTML: ''};
+const document = {getElementById: () => list};
+function setTimeout(resolve) { now += 1000; onWait(); resolve(); }
+async function fetchJson(url) {
+  assert.ok(url.includes('page=1&page_size=8&async=1'));
+  calls++;
+  return pendingOnly || calls === 1 ? {status: 'loading'} : {result: {records: [{id: 1}]}};
+}
+(async () => {
+  const result = await fetchKL8RecordsPage(1, 0);
+  assert.equal(calls, 2);
+  assert.equal(result.result.records.length, 1);
+  calls = 0;
+  onWait = () => { kl8RecordsGeneration++; };
+  await assert.rejects(fetchKL8RecordsPage(1, 0), /records_load_cancelled/);
+  assert.equal(calls, 1);
+  calls = 0; pendingOnly = true;
+  onWait = () => { now += KL8_RECORDS_LOAD_TIMEOUT_MS; };
+  await assert.rejects(fetchKL8RecordsPage(1, kl8RecordsGeneration), /仍在后台读取/);
+  assert.equal(calls, 1);
+})().catch(error => { console.error(error); process.exitCode = 1; });
+"""
+        result = subprocess.run(['node', '-e', script], capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_records_entry_and_modal_do_not_depend_on_prediction_render(self):
+        panel = HTML.split('<div id="panel-kl8"', 1)[1].split('<div id="panel-predictions"', 1)[0]
+        self.assertIn('openKL8RecordsModal()', panel)
+        self.assertIn('id="kl8-records-modal"', panel)
+        self.assertEqual(HTML.count('id="kl8-records-modal"'), 1)
+
     @unittest.skipUnless(shutil.which('node'), 'Node.js is needed to execute the record renderer')
     def test_original_and_current_reference_keep_their_own_versions_and_numbers(self):
         start = HTML.index('function renderKL8RecordCard(rec) {')

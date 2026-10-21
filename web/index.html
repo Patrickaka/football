@@ -3779,7 +3779,9 @@ body.ui-shell .bottom-nav-item.active { color: var(--color-accent) !important; b
     <div id="app-basketball" class="sport-dashboard basketball-dashboard"></div>
   </div>
   <div id="panel-kl8" class="tab-panel" role="tabpanel" aria-labelledby="tab-kl8">
+    <div style="margin-bottom:12px"><button type="button" class="kl8-refresh-btn action-success" onclick="openKL8RecordsModal()">▦ 预测记录</button></div>
     <div id="app-kl8"></div>
+    <div id="kl8-records-modal"></div>
   </div>
   <div id="panel-predictions" class="tab-panel">
     <div id="app-predictions"></div>
@@ -7188,11 +7190,9 @@ function renderKL8(r) {
   html += `<button type="button" class="kl8-refresh-btn action-warn" onclick="openKL8ExcludeModal()">⊖ 剔除号码重算</button>`;
   html += `<button type="button" class="kl8-refresh-btn action-danger" onclick="openKL8KillModal()">⌫ 杀号计算</button>`;
   html += `<button type="button" class="kl8-refresh-btn action-info" onclick="fetchKL8Data()">↻ 抓取最新开奖</button>`;
-  html += `<button type="button" class="kl8-refresh-btn action-success" onclick="openKL8RecordsModal()">▦ 预测记录</button>`;
   html += `</div></section>`;
   html += `</div>`;
   html += `<div id="kl8-exclude-modal"></div>`;
-  html += `<div id="kl8-records-modal"></div>`;
 
   appKL8.innerHTML = html;
 }
@@ -7563,6 +7563,7 @@ function invalidateKL8RecordsCache() {
 }
 
 async function openKL8RecordsModal() {
+  kl8RecordsGeneration += 1;
   const target = document.getElementById('kl8-records-modal');
   if (!target) return;
   target.innerHTML = `<div class="kl8-modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="kl8-records-title">
@@ -7588,13 +7589,35 @@ async function openKL8RecordsModal() {
 }
 
 function closeKL8RecordsModal() {
+  kl8RecordsGeneration += 1;
   if (kl8RecordsMaintenanceTimer) clearTimeout(kl8RecordsMaintenanceTimer);
   kl8RecordsMaintenanceTimer = null;
   const target = document.getElementById('kl8-records-modal');
   if (target) target.innerHTML = '';
 }
 
+let kl8RecordsGeneration = 0;
+const KL8_RECORDS_LOAD_TIMEOUT_MS = 180000;
+
+async function fetchKL8RecordsPage(page, generation) {
+  const startedAt = Date.now();
+  while (Date.now() - startedAt < KL8_RECORDS_LOAD_TIMEOUT_MS) {
+    if (generation !== kl8RecordsGeneration || kl8RecordsPage !== page
+        || !document.getElementById('kl8-records-list')) throw new Error('records_load_cancelled');
+    const data = await fetchJson('/api/kl8/records?page=' + page
+      + '&page_size=' + KL8_RECORDS_PAGE_SIZE + '&async=1');
+    if (data.status !== 'loading') return data;
+    const list = document.getElementById('kl8-records-list');
+    if (list && generation === kl8RecordsGeneration && kl8RecordsPage === page) {
+      list.innerHTML = `<div class="status"><span class="spinner"></span>正在读取第 ${page} 页预测记录…</div>`;
+    }
+    await new Promise(resolve => setTimeout(resolve, 1000));
+  }
+  throw new Error('预测记录仍在后台读取，请稍后重新打开');
+}
+
 async function loadKL8RecordsPage(page, options = {}) {
+  const generation = kl8RecordsGeneration;
   const force = Boolean(options.force);
   const maintenanceRetry = Number(options.maintenanceRetry || 0);
   const requestedPage = Math.max(1, Number(page) || 1);
@@ -7615,16 +7638,17 @@ async function loadKL8RecordsPage(page, options = {}) {
   }
 
   let promise;
-  if (kl8RecordsRequest && kl8RecordsRequest.key === cacheKey) {
+  if (kl8RecordsRequest && kl8RecordsRequest.key === cacheKey
+      && kl8RecordsRequest.generation === generation) {
     promise = kl8RecordsRequest.promise;
   } else {
-    promise = fetchJson('/api/kl8/records?page=' + requestedPage
-      + '&page_size=' + KL8_RECORDS_PAGE_SIZE);
-    kl8RecordsRequest = { key: cacheKey, promise };
+    promise = fetchKL8RecordsPage(requestedPage, generation);
+    kl8RecordsRequest = { key: cacheKey, promise, generation };
   }
 
   try {
     const data = await promise;
+    if (generation !== kl8RecordsGeneration) return;
     if (data.error) throw new Error(data.error);
     const result = data.result || {};
     kl8RecordsPageCache.set(cacheKey, { loadedAt: Date.now(), result });
@@ -7647,7 +7671,8 @@ async function loadKL8RecordsPage(page, options = {}) {
       }, 1800 * (maintenanceRetry + 1));
     }
   } catch (e) {
-    if (kl8RecordsPage === requestedPage) {
+    if (generation === kl8RecordsGeneration && kl8RecordsPage === requestedPage
+        && e.message !== 'records_load_cancelled') {
       const currentList = document.getElementById('kl8-records-list');
       if (currentList) currentList.innerHTML = `<div class="status error">加载失败: ${esc(e.message || e)}</div>`;
     }

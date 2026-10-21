@@ -14,6 +14,7 @@ from itertools import combinations
 from pathlib import Path
 
 from src.common.paths import data_path
+from .file_index import JsonFileIndex
 from src.common.repositories import doc_store
 from src.common.logger import setup_logger
 
@@ -34,9 +35,9 @@ _PREDICTION_CACHE_FILE = Path(data_path('kl8_prediction_cache.json'))
 _PREDICTION_CACHE_SCHEMA = 1
 _prediction_cache_lock = threading.Lock()
 _prediction_run_lock = threading.RLock()
-_record_index_lock = threading.Lock()
-_snapshot_index_cache = {'signature': None, 'records': []}
-_recalculation_index_cache = {'signature': None, 'records': []}
+
+_snapshot_files = JsonFileIndex()
+_recalculation_files = JsonFileIndex()
 
 
 def _directory_signature(directory: Path):
@@ -288,70 +289,46 @@ def list_prediction_snapshots() -> List[Dict]:
     if not snapshot_dir.exists():
         return []
 
-    settlement_dir = Path(_cfg.KL8_SETTLEMENT_DIR)
-    signature = (
-        _directory_signature(snapshot_dir),
-        _directory_signature(settlement_dir),
-    )
-    with _record_index_lock:
-        if _snapshot_index_cache['signature'] == signature:
-            return copy.deepcopy(_snapshot_index_cache['records'])
+    def metadata(f, data):
+        return {
+            'file': f.name,
+            'snapshot_id': data.get('snapshot_id', ''),
+            'target_issue': data.get('target_issue'),
+            'based_on_issue': data.get('based_on_issue'),
+            'predicted_at': data.get('predicted_at'),
+            'predicted_at_ns': data.get('predicted_at_ns', 0),
+            'version': data.get('version'),
+            'strategy_config_fingerprint': data.get(
+                'strategy_config_fingerprint', ''
+            ),
+            'is_experiment': data.get('is_experiment', False),
+            'strategy_fingerprint': data.get('strategy_fingerprint', ''),
+            'prediction_modes': data.get('prediction_modes', {}),
+            'play_strategies': data.get('play_strategies', {}),
+        }
 
-    snapshots = []
-    for f in sorted(snapshot_dir.glob('snapshot_*.json')):
-        try:
-            data = json.loads(f.read_text(encoding='utf-8'))
-            snapshots.append({
-                'file': f.name,
-                'snapshot_id': data.get('snapshot_id', ''),
-                'target_issue': data.get('target_issue'),
-                'based_on_issue': data.get('based_on_issue'),
-                'predicted_at': data.get('predicted_at'),
-                'predicted_at_ns': data.get('predicted_at_ns', 0),
-                'version': data.get('version'),
-                'strategy_config_fingerprint': data.get(
-                    'strategy_config_fingerprint', ''
-                ),
-                'is_experiment': data.get('is_experiment', False),
-                'strategy_fingerprint': data.get('strategy_fingerprint', ''),
-                'prediction_modes': data.get('prediction_modes', {}),
-                'play_strategies': data.get('play_strategies', {}),
-                'has_settlement': _check_settlement_exists(data.get('snapshot_id', '')),
-            })
-        except Exception:
-            continue
-
-    with _record_index_lock:
-        _snapshot_index_cache['signature'] = signature
-        _snapshot_index_cache['records'] = snapshots
-    return copy.deepcopy(snapshots)
+    snapshots = copy.deepcopy(_snapshot_files.read(snapshot_dir, 'snapshot_*.json', metadata))
+    for snapshot in snapshots:
+        snapshot['has_settlement'] = _check_settlement_exists(snapshot['snapshot_id'])
+    return snapshots
 
 
-def list_exclude_recalculations() -> List[Dict]:
+def list_exclude_recalculations(source_snapshot_ids=None) -> List[Dict]:
     directory = Path(_cfg.KL8_RECALCULATION_DIR)
     if not directory.exists():
         return []
-    signature = _directory_signature(directory)
-    with _record_index_lock:
-        if _recalculation_index_cache['signature'] == signature:
-            return copy.deepcopy(_recalculation_index_cache['records'])
-    records = []
-    for path in directory.glob('recalculation_*.json'):
-        try:
-            record = json.loads(path.read_text(encoding='utf-8'))
-            if isinstance(record, dict):
-                records.append(record)
-        except Exception:
-            continue
+    records = _recalculation_files.read(
+        directory, 'recalculation_*.json', lambda path, data: data)
+    if source_snapshot_ids is not None:
+        records = [row for row in records
+                   if str(row.get('source_snapshot_id') or '') in source_snapshot_ids]
+    records = copy.deepcopy(records)
     records.sort(key=lambda item: (
         str(item.get('target_issue') or ''),
         str(item.get('play_type') or ''),
         int(item.get('round', 0)),
     ), reverse=True)
-    with _record_index_lock:
-        _recalculation_index_cache['signature'] = signature
-        _recalculation_index_cache['records'] = records
-    return copy.deepcopy(records)
+    return records
 
 
 def _check_settlement_exists(snapshot_id: str) -> bool:

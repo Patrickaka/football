@@ -737,6 +737,15 @@ def _schedule_kl8_records_maintenance(snapshots):
     return True
 
 
+def kl8_records_async_payload(params=None):
+    """Normalize a bounded page, then return immediately while it is read."""
+    from src.api.runtime.kl8_records_loader import pages
+
+    page, size, _, _ = _kl8_records_page_options(params or {}, 1_000_000_000)
+    normalized = {'page': [str(page)], 'page_size': [str(size)]}
+    return pages.read((page, size), lambda: kl8_records_payload(normalized))
+
+
 def kl8_records_payload(params=None):
     """快乐8预测记录；分页读取，结算修复在后台执行。"""
     try:
@@ -786,7 +795,7 @@ def kl8_records_payload(params=None):
             str(record.get('snapshot_id') or '') for record in display_records
         }
         recalculations_by_snapshot = {}
-        for item in kl8_list_recalculations():
+        for item in kl8_list_recalculations(source_snapshot_ids=visible_ids):
             source_id = str(item.get('source_snapshot_id') or '')
             if source_id and source_id in visible_ids:
                 recalculations_by_snapshot.setdefault(source_id, []).append(item)
